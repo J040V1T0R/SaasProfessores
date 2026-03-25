@@ -1,0 +1,28 @@
+# Web framework
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+
+# Configurações
+pydantic==2.9.2
+pydantic-settings==2.5.2
+
+# HTTP client (Evolution API)
+httpx==0.27.2
+
+# Google Gemini (novo SDK)
+google-genai>=1.0.0
+
+# Slides
+python-pptx==1.0.2
+Pillow==10.4.0
+
+# Banco de dados
+supabase==2.9.0
+
+# Fila assíncrona
+celery==5.4.0
+redis==5.1.1
+
+# Utilitários
+python-multipart==0.0.12
+aiofiles==24.1.0

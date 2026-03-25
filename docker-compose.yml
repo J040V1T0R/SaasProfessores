@@ -1,0 +1,91 @@
+version: "3.9"
+
+services:
+  # ── WhatsApp Gateway ──────────────────────────────────────────────
+  evolution-api:
+    image: atendai/evolution-api:v2.2.0
+    container_name: evolution-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_URL: ${EVOLUTION_API_URL:-http://evolution-api:8080}
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "true"
+      # Webhook global apontando para nosso backend
+      WEBHOOK_GLOBAL_URL: ${WEBHOOK_BASE_URL}/api/webhook/evolution
+      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS: "false"
+      # Storage das sessões WhatsApp
+      DATABASE_ENABLED: "false"
+      STORE_MESSAGES: "true"
+      STORE_MESSAGE_UP: "true"
+      STORE_CONTACTS: "true"
+      STORE_CHATS: "true"
+    volumes:
+      - evolution_instances:/evolution/instances
+      - evolution_store:/evolution/store
+    networks:
+      - saas-network
+
+  # ── Redis (fila Celery) ───────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - saas-network
+
+  # ── Backend FastAPI ───────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: saas-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - evolution-api
+    volumes:
+      - ./backend:/app          # hot-reload em desenvolvimento
+      - slides_output:/app/output
+    networks:
+      - saas-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ── Celery Worker (geração assíncrona de slides) ──────────────────
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: celery-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - backend
+    volumes:
+      - ./backend:/app
+      - slides_output:/app/output
+    networks:
+      - saas-network
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=4
+
+volumes:
+  evolution_instances:
+  evolution_store:
+  redis_data:
+  slides_output:
+
+networks:
+  saas-network:
+    driver: bridge

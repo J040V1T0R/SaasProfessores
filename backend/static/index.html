@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SaaS Professores — Teste do Bot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Segoe UI', system-ui, sans-serif; }
+    #messages { scroll-behavior: smooth; }
+    .msg-bot  { animation: fadeIn .2s ease; }
+    .msg-user { animation: fadeIn .2s ease; }
+    @keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+
+    /* Typing dots */
+    .typing span { display:inline-block; width:8px; height:8px; border-radius:50%; background:#9ca3af; animation:bounce 1.2s infinite; }
+    .typing span:nth-child(2) { animation-delay:.2s; }
+    .typing span:nth-child(3) { animation-delay:.4s; }
+    @keyframes bounce { 0%,60%,100% { transform:translateY(0); } 30% { transform:translateY(-6px); } }
+
+    /* Scrollbar */
+    #messages::-webkit-scrollbar { width:6px; }
+    #messages::-webkit-scrollbar-track { background:transparent; }
+    #messages::-webkit-scrollbar-thumb { background:#d1d5db; border-radius:3px; }
+
+    /* WhatsApp green gradient header */
+    .wa-header { background: linear-gradient(135deg, #075E54 0%, #128C7E 100%); }
+
+    /* Message bubble max width */
+    .bubble { max-width: min(72%, 520px); }
+  </style>
+</head>
+<body class="bg-[#e5ddd5] min-h-screen flex flex-col">
+
+<!-- ── Header ─────────────────────────────────────────────────── -->
+<header class="wa-header text-white px-4 py-3 flex items-center gap-3 shadow-md sticky top-0 z-10">
+  <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-xl select-none">🎓</div>
+  <div>
+    <p class="font-semibold text-sm leading-tight">SaaS Professores — Bot</p>
+    <p class="text-xs text-white/70" id="status-line">online</p>
+  </div>
+  <div class="ml-auto flex gap-2">
+    <button onclick="resetChat()"
+      class="text-xs bg-white/20 hover:bg-white/30 text-white px-3 py-1.5 rounded-full transition font-medium"
+      title="Reinicia a conversa">
+      🔄 Reiniciar
+    </button>
+    <a href="/docs" target="_blank"
+      class="text-xs bg-white/20 hover:bg-white/30 text-white px-3 py-1.5 rounded-full transition font-medium">
+      📖 API Docs
+    </a>
+  </div>
+</header>
+
+<!-- ── Aviso de modo de teste ──────────────────────────────────── -->
+<div class="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-800 flex items-center gap-2">
+  <span>⚠️</span>
+  <span>
+    <strong>Modo de teste</strong> — sem WhatsApp. Simula a conversa real com o bot.
+    Certifique-se de que a <code class="bg-amber-100 px-1 rounded">ANTHROPIC_API_KEY</code> está no <code class="bg-amber-100 px-1 rounded">.env</code>.
+  </span>
+</div>
+
+<!-- ── Chat ────────────────────────────────────────────────────── -->
+<main class="flex-1 overflow-y-auto px-4 py-4 space-y-1" id="messages">
+  <!-- Mensagens injetadas via JS -->
+</main>
+
+<!-- ── Input ───────────────────────────────────────────────────── -->
+<footer class="bg-[#f0f0f0] px-3 py-2 sticky bottom-0 z-10">
+  <!-- Sugestões rápidas -->
+  <div id="suggestions" class="flex gap-2 mb-2 overflow-x-auto pb-1 hide-scrollbar"></div>
+
+  <div class="flex items-end gap-2">
+    <div class="flex-1 bg-white rounded-full px-4 py-2 flex items-center gap-2 shadow-sm border border-gray-200">
+      <textarea
+        id="input"
+        rows="1"
+        placeholder="Digite uma mensagem..."
+        class="flex-1 resize-none outline-none text-sm bg-transparent leading-5 max-h-28 overflow-y-auto"
+        onkeydown="handleKey(event)"
+        oninput="autoResize(this)"
+      ></textarea>
+    </div>
+    <button
+      id="send-btn"
+      onclick="sendMessage()"
+      class="w-11 h-11 rounded-full bg-[#075E54] hover:bg-[#064f47] text-white flex items-center justify-center shadow transition active:scale-95 disabled:opacity-50"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-5 h-5 translate-x-0.5">
+        <path d="M3.478 2.405a.75.75 0 00-.926.94l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.405z"/>
+      </svg>
+    </button>
+  </div>
+</footer>
+
+<script>
+// ── Estado ────────────────────────────────────────────────────────────
+let currentState = 'idle';
+let isLoading = false;
+
+const SUGGESTIONS = {
+  idle:     ['Criar slides', 'Histórico', 'Ajuda'],
+  menu:     ['1', '2', '3'],
+  collecting_topic:   [],
+  collecting_level:   ['5° ano do Fundamental', 'Ensino Médio', 'Educação Infantil', 'Ensino Superior'],
+  collecting_slides_count: ['8', '10', '12', 'Automático'],
+  collecting_colors:  ['Azul e branco', 'Verde', 'Roxo', 'Sem preferência'],
+  collecting_template_choice: ['Não'],
+  feedback: ['Sim, ficou ótimo!', 'Deixa mais colorido', 'Adiciona mais exemplos'],
+};
+
+// ── Init ──────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', async () => {
+  await loadState();
+  renderSuggestions();
+  if (currentState === 'idle' || !document.getElementById('messages').children.length) {
+    appendSystemMessage('Bem-vindo ao modo de teste! Envie qualquer mensagem para começar.');
+  }
+  document.getElementById('input').focus();
+});
+
+// ── Carregar estado atual ─────────────────────────────────────────────
+async function loadState() {
+  try {
+    const r = await fetch('/api/chat/state');
+    const data = await r.json();
+    currentState = data.state || 'idle';
+  } catch(e) {}
+}
+
+// ── Enviar mensagem ───────────────────────────────────────────────────
+async function sendMessage() {
+  const input = document.getElementById('input');
+  const text = input.value.trim();
+  if (!text || isLoading) return;
+
+  input.value = '';
+  autoResize(input);
+  appendUserMessage(text);
+  setLoading(true);
+  renderSuggestions([]);
+
+  try {
+    const res = await fetch('/api/chat/message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      appendBotMessage(`❌ Erro: ${err.detail || res.statusText}`);
+      return;
+    }
+
+    const data = await res.json();
+    currentState = data.state || 'idle';
+
+    for (const msg of data.messages) {
+      await delay(300);
+      if (msg.type === 'text') {
+        appendBotMessage(msg.content);
+      } else if (msg.type === 'document') {
+        appendDocumentMessage(msg);
+      } else if (msg.type === 'image') {
+        appendImageMessage(msg);
+      }
+    }
+
+    renderSuggestions();
+  } catch(e) {
+    appendBotMessage(`❌ Erro de conexão: ${e.message}`);
+  } finally {
+    setLoading(false);
+    scrollBottom();
+    document.getElementById('input').focus();
+  }
+}
+
+// ── Reiniciar conversa ────────────────────────────────────────────────
+async function resetChat() {
+  await fetch('/api/chat/reset', { method: 'POST' });
+  currentState = 'idle';
+  document.getElementById('messages').innerHTML = '';
+  appendSystemMessage('Conversa reiniciada. Envie uma mensagem para começar!');
+  renderSuggestions();
+}
+
+// ── Renderizar mensagens ──────────────────────────────────────────────
+function appendUserMessage(text) {
+  const container = document.getElementById('messages');
+  container.insertAdjacentHTML('beforeend', `
+    <div class="flex justify-end mb-1 msg-user">
+      <div class="bubble bg-[#dcf8c6] rounded-tl-2xl rounded-bl-2xl rounded-tr-sm rounded-br-2xl px-4 py-2 shadow-sm">
+        <p class="text-sm text-gray-800 whitespace-pre-wrap">${escHtml(text)}</p>
+        <p class="text-[10px] text-gray-400 text-right mt-0.5">${timeNow()}</p>
+      </div>
+    </div>
+  `);
+  scrollBottom();
+}
+
+function appendBotMessage(text) {
+  const container = document.getElementById('messages');
+  const formatted = formatBotText(text);
+  container.insertAdjacentHTML('beforeend', `
+    <div class="flex justify-start mb-1 msg-bot">
+      <div class="bubble bg-white rounded-tr-2xl rounded-br-2xl rounded-tl-sm rounded-bl-2xl px-4 py-2 shadow-sm">
+        <p class="text-sm text-gray-800 whitespace-pre-wrap">${formatted}</p>
+        <p class="text-[10px] text-gray-400 mt-0.5">${timeNow()}</p>
+      </div>
+    </div>
+  `);
+  scrollBottom();
+}
+
+function appendDocumentMessage(msg) {
+  const container = document.getElementById('messages');
+  const icon = msg.filename?.endsWith('.pdf') ? '📄' : '📊';
+  const color = msg.filename?.endsWith('.pdf') ? 'text-red-600' : 'text-blue-600';
+  container.insertAdjacentHTML('beforeend', `
+    <div class="flex justify-start mb-1 msg-bot">
+      <div class="bubble bg-white rounded-tr-2xl rounded-br-2xl rounded-tl-sm rounded-bl-2xl px-4 py-3 shadow-sm">
+        <div class="flex items-center gap-3">
+          <span class="text-3xl">${icon}</span>
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium text-gray-800 truncate">${escHtml(msg.filename || 'arquivo')}</p>
+            ${msg.caption ? `<p class="text-xs text-gray-500 mt-0.5">${escHtml(msg.caption)}</p>` : ''}
+          </div>
+          ${msg.url ? `
+          <a href="${escHtml(msg.url)}" target="_blank" download
+            class="flex-shrink-0 bg-[#075E54] hover:bg-[#064f47] text-white text-xs px-3 py-1.5 rounded-full font-medium transition">
+            Baixar
+          </a>` : ''}
+        </div>
+        <p class="text-[10px] text-gray-400 mt-1.5 text-right">${timeNow()}</p>
+      </div>
+    </div>
+  `);
+  scrollBottom();
+}
+
+function appendImageMessage(msg) {
+  const container = document.getElementById('messages');
+  container.insertAdjacentHTML('beforeend', `
+    <div class="flex justify-start mb-1 msg-bot">
+      <div class="bubble bg-white rounded-tr-2xl rounded-br-2xl rounded-tl-sm rounded-bl-2xl overflow-hidden shadow-sm">
+        <img src="${escHtml(msg.url)}" alt="${escHtml(msg.caption || 'imagem')}" class="max-w-full rounded" />
+        ${msg.caption ? `<p class="text-xs text-gray-600 px-3 py-2">${escHtml(msg.caption)}</p>` : ''}
+      </div>
+    </div>
+  `);
+  scrollBottom();
+}
+
+function appendSystemMessage(text) {
+  const container = document.getElementById('messages');
+  container.insertAdjacentHTML('beforeend', `
+    <div class="flex justify-center my-3">
+      <span class="bg-white/80 text-gray-500 text-xs px-3 py-1 rounded-full shadow-sm">${escHtml(text)}</span>
+    </div>
+  `);
+  scrollBottom();
+}
+
+function showTyping() {
+  const container = document.getElementById('messages');
+  container.insertAdjacentHTML('beforeend', `
+    <div id="typing-indicator" class="flex justify-start mb-1">
+      <div class="bg-white rounded-2xl px-4 py-3 shadow-sm">
+        <div class="typing flex gap-1 items-center h-4">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+    </div>
+  `);
+  scrollBottom();
+}
+
+function removeTyping() {
+  document.getElementById('typing-indicator')?.remove();
+}
+
+// ── Sugestões rápidas ─────────────────────────────────────────────────
+function renderSuggestions(overrideList) {
+  const container = document.getElementById('suggestions');
+  const list = overrideList ?? (SUGGESTIONS[currentState] || []);
+  container.innerHTML = list.map(s => `
+    <button onclick="quickSend(this, '${escAttr(s)}')"
+      class="flex-shrink-0 bg-white text-[#075E54] border border-[#075E54]/30 text-xs px-3 py-1.5 rounded-full hover:bg-[#075E54]/10 transition font-medium">
+      ${escHtml(s)}
+    </button>
+  `).join('');
+}
+
+function quickSend(btn, text) {
+  document.getElementById('input').value = text;
+  sendMessage();
+}
+
+// ── Utilitários ───────────────────────────────────────────────────────
+function setLoading(v) {
+  isLoading = v;
+  const btn = document.getElementById('send-btn');
+  const statusLine = document.getElementById('status-line');
+  btn.disabled = v;
+  if (v) {
+    showTyping();
+    statusLine.textContent = 'digitando...';
+  } else {
+    removeTyping();
+    statusLine.textContent = 'online';
+  }
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 112) + 'px';
+}
+
+function scrollBottom() {
+  const container = document.getElementById('messages');
+  container.scrollTop = container.scrollHeight;
+}
+
+function delay(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+function timeNow() {
+  return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function escAttr(s) {
+  return String(s).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function formatBotText(text) {
+  // Converte markdown simples do WhatsApp
+  return escHtml(text)
+    .replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
+    .replace(/_([^_]+)_/g, '<em>$1</em>')
+    .replace(/`([^`]+)`/g, '<code class="bg-gray-100 px-1 rounded text-xs">$1</code>');
+}
+</script>
+</body>
+</html>

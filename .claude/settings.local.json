@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(taskkill /F /IM python.exe /T)",
+      "Bash(export PATH=\"$HOME/.bun/bin:$PATH\")",
+      "Read(//c/Users/Joao Vitor/Documents/SAAs/SaasProfessores/$HOME/.claude/plugins/marketplaces/thedotmack/**)",
+      "Bash(bun run:*)"
+    ]
+  }
+}

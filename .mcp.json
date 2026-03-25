@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "claude-mem": {
+      "command": "node",
+      "args": [
+        "C:/Users/Joao Vitor/.claude/plugins/marketplaces/thedotmack/plugin/scripts/bun-runner.js",
+        "C:/Users/Joao Vitor/.claude/plugins/marketplaces/thedotmack/plugin/scripts/mcp-server.cjs"
+      ],
+      "env": {
+        "CLAUDE_PLUGIN_ROOT": "C:/Users/Joao Vitor/.claude/plugins/marketplaces/thedotmack/plugin"
+      }
+    }
+  }
+}

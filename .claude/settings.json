@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/Joao Vitor/Documents/SAAs/SaasProfessores/$HOME/.claude/plugins/marketplaces/thedotmack/plugin/**)"
+    ]
+  }
+}
